@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "PDF click-to-translate",
+    "description": "Upload a PDF and click any paragraph or image to see its Chinese translation in real time.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,48 @@
+# PDF 点选翻译（DeepSeek Harness 插件）
+
+在 DeepSeek Harness 会话里上传 PDF：**点段落看中文译文**；**点图片 → 本地 OCR 出文字行 → 点某行看译文**；可**导出中文图 PNG**；支持术语表、整页预翻译、译文缓存。
+
+## 环境要求
+
+- **Windows x64**（`pylibs/` 是 Windows x64 + CPython 3.12 的二进制：PyMuPDF 1.26.7、RapidOCR 1.4.4 / onnxruntime、opencv、numpy、Pillow；中文绘制用 Windows 自带微软雅黑/黑体字体）
+- **DeepSeek Harness Desktop 0.3.0-rc.5**（`package.json` 的 `engines.dsh: ^0.3.0-rc.5`）
+- DSH 自带的 Python 运行时（默认 `~/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe`）。若不在该路径，在插件行的 `config` 里加 `pythonPath`，或设环境变量 `DSH_PYTHON`
+- 当前默认模型支持读图（「整图翻译」会发图片给模型）；段落/行翻译用文本模型
+
+## 从插件市场安装（发布后）
+
+包名已改为 **`dsh-plugin-pdf-translate`**（可发布：`private` 已去掉，`engines.dsh: ^0.3.0-rc.5`）。发布到 npm 或 https Git 仓库、并把 `index.json` 挂到静态地址后：DSH **插件 → 发现 → 添加索引源** 填那个 URL → 搜「PDF 点选翻译」→ 安装。索引模板与发布步骤见仓库外 `market/` 目录。
+
+## 安装（本地目录 / zip，给收到插件的人）
+
+1. 解压整个文件夹到任意位置，例如 `D:\dsh-pdf-translate`（不要只拷 js；`pylibs/` 约 322 MB 要一起）
+2. 打开 DSH → **Plugins** → **Add plugin** → 选择这个文件夹（等价于 `plugin_manager install_bundle` 指向该目录）
+3. 确认「PDF 点选翻译」已启用（enabled），刷新页面 / 重开会话
+4. 任意会话：输入框下方（空白新会话在 New Session 行右侧）出现 **「PDF 点选翻译」** 按钮
+
+## 用法
+
+1. 点按钮 → 拖入/选择 PDF（第一次解析 16 页约 3 秒）
+2. 逐页显示；本页会自动预翻译（工具条 `预翻译 x/y`，可取消）
+3. 点段落 → 右侧原文 + 译文（可「重译」「复制译文」）；点图片 → 紫色 OCR 行框 → 点某行看译文
+4. 图片详情里「导出中文图 PNG」→ 输出到 `~/.dsh/pdf-translate/exports\<论文名>\<图号>_zh.png`；可先逐行改译文
+5. 右上「术语表」：每行 `英文=中文`；「显示碎片」可看被隐藏的公式碎片/页眉
+6. 快捷键：↑↓ 切段，←→ 翻页，Esc 关闭；缩放 50–200%
+
+## 数据与隐私
+
+- PDF 与解析结果留在本机 `~/.dsh/pdf-translate/docs`；译文缓存 `~/.dsh/pdf-translate/cache/text-cache.json`
+- **段落文字和图片会发送给当前配置的模型 provider 做翻译**
+- 导出图片在 `~/.dsh/pdf-translate/exports\` 下（需要时可改用插件 config 的 `exportsDir`）
+- 不修改原 PDF；不导出整页中文 PDF
+
+## 已知限制
+
+- 密集小字地图（如论文 Fig.2 的四个地图面板）OCR 会错字/重叠，导出效果一般；白底图表效果好。导出前可改每行译文，但不能拖行框
+- 行级 = OCR 行；表格/公式会被切成多个小块
+- 非 Windows / 非 0.3.0-rc.5 / 其他 Python 版本需要重装 `pylibs` 并改字体路径
+- 体积约 323 MB（主要是 pylibs）
+
+## 许可
+
+插件代码由本机会话生成（自用分享）。随附的第三方 Python 包许可见 `THIRD_PARTY_NOTICES.md`：**PyMuPDF 为 AGPL-3.0**（分发时需提供其源码/许可），RapidOCR 为 Apache-2.0，onnxruntime 为 MIT，opencv 为 Apache-2.0，Pillow 为 HPND，numpy 为 BSD-3-Clause 等。

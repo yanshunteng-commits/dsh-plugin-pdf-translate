@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "PDF 点选翻译",
+    "description": "上传 PDF 后，点击任意段落或图片即可实时查看中文译文。",
+    "detail": "docs/DETAIL.md"
+  }
+}

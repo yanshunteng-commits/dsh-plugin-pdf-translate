@@ -1,0 +1,3 @@
+- insert:
+    - id: pdf-translate
+      name: 'dsh-plugin-pdf-translate'

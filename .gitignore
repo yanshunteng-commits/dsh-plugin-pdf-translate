@@ -1,0 +1,7 @@
+# runtime / local artifacts
+exports/
+.tmp/
+node_modules/
+*.log
+__pycache__/
+*.pyc
