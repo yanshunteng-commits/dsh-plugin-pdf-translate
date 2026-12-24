@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-pdf-translate',
+  id: 'dsh-plugin-pdf-translate',
   factory(require) {
     const React = require('react')
     const h = React.createElement
