@@ -5,13 +5,15 @@
 ## 环境要求
 
 - **Windows x64**（`pylibs/` 是 Windows x64 + CPython 3.12 的二进制：PyMuPDF 1.26.7、RapidOCR 1.4.4 / onnxruntime、opencv、numpy、Pillow；中文绘制用 Windows 自带微软雅黑/黑体字体）
-- **DeepSeek Harness Desktop 0.3.0-rc.5**（`package.json` 的 `engines.dsh: ^0.3.0-rc.5`）
+- **DeepSeek Harness Desktop 0.4.0-rc.1**（`package.json` 的 `engines.dsh: ^0.4.0-rc.1`）
 - DSH 自带的 Python 运行时（默认 `~/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe`）。若不在该路径，在插件行的 `config` 里加 `pythonPath`，或设环境变量 `DSH_PYTHON`
 - 当前默认模型支持读图（「整图翻译」会发图片给模型）；段落/行翻译用文本模型
 
-## 从插件市场安装（发布后）
+## 从插件市场安装
 
-包名已改为 **`dsh-plugin-pdf-translate`**（可发布：`private` 已去掉，`engines.dsh: ^0.3.0-rc.5`）。发布到 npm 或 https Git 仓库、并把 `index.json` 挂到静态地址后：DSH **插件 → 发现 → 添加索引源** 填那个 URL → 搜「PDF 点选翻译」→ 安装。索引模板与发布步骤见仓库外 `market/` 目录。
+插件市场索引（Git 源）：`https://raw.githubusercontent.com/yanshunteng-commits/dsh-plugin-pdf-translate/main/market/index.json`
+
+在 DSH **插件 → 发现 → 添加索引源** 填上面的地址 → 搜「PDF 点选翻译」→ 安装。市场安装由 pnpm 把固定提交的仓库内容装进 profile 的 `node_modules`，不依赖本地目录，也不受盘符变化影响。
 
 ## 安装（本地目录 / zip，给收到插件的人）
 
@@ -40,7 +42,7 @@
 
 - 密集小字地图（如论文 Fig.2 的四个地图面板）OCR 会错字/重叠，导出效果一般；白底图表效果好。导出前可改每行译文，但不能拖行框
 - 行级 = OCR 行；表格/公式会被切成多个小块
-- 非 Windows / 非 0.3.0-rc.5 / 其他 Python 版本需要重装 `pylibs` 并改字体路径
+- 非 Windows / 非 0.4.0-rc.1 / 其他 Python 版本需要重装 `pylibs` 并改字体路径
 - 体积约 323 MB（主要是 pylibs）
 
 ## 许可
