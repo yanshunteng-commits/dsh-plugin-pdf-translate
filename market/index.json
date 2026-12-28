@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "title": {
+    "en": "PDF click-to-translate (dsh-plugin-pdf-translate)",
+    "zh": "PDF 点选翻译（dsh-plugin-pdf-translate）"
+  },
+  "description": {
+    "en": "Plugin market index (format 1) listing dsh-plugin-pdf-translate, source = git (yanshunteng-commits/dsh-plugin-pdf-translate).",
+    "zh": "插件市场索引（格式 1）：列出 dsh-plugin-pdf-translate，来源 = git（仓库 yanshunteng-commits/dsh-plugin-pdf-translate）。"
+  },
+  "metadata": {
+    "categories": {
+      "documents": {
+        "title": {
+          "en": "Documents",
+          "zh": "文档"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-plugin-pdf-translate",
+      "title": {
+        "en": "PDF click-to-translate",
+        "zh": "PDF 点选翻译"
+      },
+      "description": {
+        "en": "Upload a PDF in a DSH session; click paragraphs for Chinese translations, click images for OCR line-level translation, and export Chinese images (PNG).",
+        "zh": "在 DSH 会话里上传 PDF：点段落看中文译文；点图片做 OCR 行级翻译；可导出中文图 PNG。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlBERiBjbGljay10by10cmFuc2xhdGUiPgogIDxyZWN0IHg9IjIiIHk9IjIiIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCIgcng9IjE0IiBmaWxsPSIjMWY2ZmViIi8+CiAgPHBhdGggZD0iTTE3IDEyaDIwbDEwIDEwdjMwSDE3eiIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC45NiIvPgogIDxwYXRoIGQ9Ik0zNyAxMnYxMGgxMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMWY2ZmViIiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxyZWN0IHg9IjIyIiB5PSIyOSIgd2lkdGg9IjE4IiBoZWlnaHQ9IjIuNiIgcng9IjEuMyIgZmlsbD0iIzFmNmZlYiIgb3BhY2l0eT0iMC41Ii8+CiAgPHJlY3QgeD0iMjIiIHk9IjM1IiB3aWR0aD0iMTQiIGhlaWdodD0iMi42IiByeD0iMS4zIiBmaWxsPSIjMWY2ZmViIiBvcGFjaXR5PSIwLjUiLz4KICA8dGV4dCB4PSIzMSIgeT0iNTEiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJNaWNyb3NvZnQgWWFIZWksIFNlZ29lIFVJLCBzYW5zLXNlcmlmIiBmb250LXNpemU9IjEzIiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjMWY2ZmViIj7mloc8L3RleHQ+CiAgPGNpcmNsZSBjeD0iNDkiIGN5PSI0OCIgcj0iOSIgZmlsbD0iI2Y1OWUwYiIvPgogIDxwYXRoIGQ9Ik00NSA0OGg4TTQ5IDQ0djgiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K",
+      "author": "dsh-plugin-pdf-translate",
+      "metadata": {
+        "category": "documents"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1798111964,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate",
+            "commit": "45868cfe405c9f33991379c3ae5230a37cef1574"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5"
+          }
+        },
+        {
+          "version": "0.2.1",
+          "publishTimestamp": 1798445520,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate",
+            "commit": "576e5df677ebe63b803447256643f2f81b681ba9"
+          },
+          "engines": {
+            "dsh": "^0.4.0-rc.1"
+          }
+        }
+      ],
+      "homepage": "https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate#readme",
+      "repository": {
+        "url": "https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate.git"
+      }
+    }
+  ]
+}
