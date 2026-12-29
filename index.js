@@ -271,30 +271,41 @@ async function getOcrLines(config, docId, imageId, force = false) {
 }
 
 // ---------------------------------------------------------------- LLM
-function pickEffort(info, sel, config) {
+function pickEffort(info, sel, config, purpose) {
   const efforts = info && info.reasoning && Array.isArray(info.reasoning.efforts) ? info.reasoning.efforts : []
   const ids = efforts.map((e) => e && e.id).filter((id) => typeof id === 'string' && id)
   if (!ids.length) return undefined
   const configured = config && typeof config.reasoningEffort === 'string' ? config.reasoningEffort.trim() : ''
+  const lineConfigured = config && typeof config.lineReasoningEffort === 'string' ? config.lineReasoningEffort.trim() : ''
+  if (purpose === 'line' && lineConfigured && lineConfigured !== 'auto' && ids.includes(lineConfigured)) return lineConfigured
   if (configured && configured !== 'auto' && ids.includes(configured)) return configured
-  if (!configured || configured === 'auto') {
+  if (configured === 'auto') {
     if (sel && typeof sel.reasoningEffort === 'string' && ids.includes(sel.reasoningEffort)) return sel.reasoningEffort
     const def = info && info.reasoning && info.reasoning.defaultEffort
     if (typeof def === 'string' && ids.includes(def)) return def
   }
-  for (const pref of ['high', 'max', 'medium', 'low', 'minimal']) {
+  if (purpose === 'polish') {
+    if (sel && typeof sel.reasoningEffort === 'string' && ids.includes(sel.reasoningEffort)) return sel.reasoningEffort
+  }
+  if (purpose === 'line') {
+    for (const pref of ['low', 'high', 'off', 'max', 'minimal']) {
+      if (ids.includes(pref)) return pref
+    }
+  }
+  // Draft translations default to the middle/high effort: much faster than max and still fluent.
+  for (const pref of ['high', 'low', 'max', 'medium', 'minimal']) {
     if (ids.includes(pref)) return pref
   }
   return ids[Math.min(ids.length - 1, Math.floor(ids.length / 2))] || ids[0]
 }
 
-async function streamLlm(ctx, config, { system, content, maxTokens }) {
+async function streamLlm(ctx, config, { system, content, maxTokens, purpose }) {
   const sel = ctx.agentDefaultModel.currentSelection()
   if (!sel || !sel.provider || !sel.model) throw new Error('未找到默认模型（agentDefaultModel.currentSelection() 为空）')
   let effort
   try {
     const info = await ctx.llm.resolveModelInfo(sel.provider, sel.model)
-    effort = pickEffort(info, sel, config)
+    effort = pickEffort(info, sel, config, purpose)
   } catch { /* leave default */ }
   const options = {
     provider: sel.provider,
@@ -380,7 +391,7 @@ async function translateText(ctx, config, text, opts = {}) {
         if (i > 0) prompt.push('前文译文（仅供衔接参考，不要重复翻译）：\n' + parts.join('\n').slice(-1200))
       }
       prompt.push('请将【待译文本】翻译成简体中文，只输出译文：\n' + chunks[i])
-      const translation = await streamLlm(ctx, config, { system: sys, content: [{ type: 'text', text: prompt.join('\n\n') }], maxTokens: 4096 })
+      const translation = await streamLlm(ctx, config, { system: sys, content: [{ type: 'text', text: prompt.join('\n\n') }], maxTokens: 4096, purpose: line ? 'line' : 'draft' })
       parts.push(translation)
     }
     draft = parts.join('\n\n')
@@ -397,7 +408,7 @@ async function translateText(ctx, config, text, opts = {}) {
   prompt.push('英文原文：\n' + source)
   prompt.push('待润色的中文译文：\n' + draft)
   prompt.push('请对照英文原文润色上面的中文译文，只输出润色后的完整简体中文译文。')
-  const polished = await streamLlm(ctx, config, { system: sys, content: [{ type: 'text', text: prompt.join('\n\n') }], maxTokens: 4096 })
+  const polished = await streamLlm(ctx, config, { system: sys, content: [{ type: 'text', text: prompt.join('\n\n') }], maxTokens: 4096, purpose: 'polish' })
   textCache.set(key, polished)
   textCache.set(pkey, polished)
   await saveTextCache(config)
@@ -621,6 +632,7 @@ async function handleTranslateImage(ctx, config, req, res) {
         { type: 'image', attachment: ref },
       ],
       maxTokens: 4096,
+      purpose: 'draft',
     })
     textCache.set(cacheKey, text)
     await saveTextCache(config)

@@ -238,6 +238,7 @@ window.__ModuleLoader__.load({
       const preRef = React.useRef(pre); preRef.current = pre
       const uploadSeq = React.useRef(0)
       const preRun = React.useRef(0)
+      const imgJobsRef = React.useRef({})
 
       function kBlock(id) { return 'b:' + ((doc && doc.docId) || '') + ':' + id }
       function kLine(imageId, id) { return 'l:' + ((doc && doc.docId) || '') + ':' + imageId + ':' + id }
@@ -320,7 +321,7 @@ window.__ModuleLoader__.load({
         return function () { if (ro) ro.disconnect(); window.removeEventListener('resize', measure) }
       }, [view, doc && doc.docId])
 
-      // Sample the page background around each text block so translated patches blend into the page.
+      // Sample the page background around each text block and OCR line so translated patches blend into the page.
       React.useEffect(function () {
         if (view !== 'pdf') return undefined
         const d = docRef.current
@@ -341,13 +342,11 @@ window.__ModuleLoader__.load({
             if (!c2) return
             c2.drawImage(img, 0, 0, W, H)
             const map = {}
-            const blocks = (pg.blocks || []).filter(function (b) { return b.kind === 'text' || !b.kind })
-            for (let i = 0; i < blocks.length; i++) {
-              const b = blocks[i]
-              const x0 = Math.max(0, Math.floor(b.bbox[0] / pg.width * W)) - 2
-              const y0 = Math.max(0, Math.floor(b.bbox[1] / pg.height * H)) - 2
-              const x1 = Math.min(W - 1, Math.ceil(b.bbox[2] / pg.width * W)) + 2
-              const y1 = Math.min(H - 1, Math.ceil(b.bbox[3] / pg.height * H)) + 2
+            function sampleBox(bbox) {
+              const x0 = Math.max(0, Math.floor(bbox[0] / pg.width * W)) - 2
+              const y0 = Math.max(0, Math.floor(bbox[1] / pg.height * H)) - 2
+              const x1 = Math.min(W - 1, Math.ceil(bbox[2] / pg.width * W)) + 2
+              const y1 = Math.min(H - 1, Math.ceil(bbox[3] / pg.height * H)) + 2
               const samples = []
               function add(px, py) {
                 if (px < 0 || py < 0 || px >= W || py >= H) return
@@ -361,17 +360,39 @@ window.__ModuleLoader__.load({
                 add(Math.max(0, x0 - 2), Math.round(y0 + (y1 - y0) * t))
                 add(Math.min(W - 1, x1 + 2), Math.round(y0 + (y1 - y0) * t))
               }
-              if (!samples.length) continue
+              if (!samples.length) return null
               samples.sort(function (a, b2) { return (a[0] * 0.3 + a[1] * 0.59 + a[2] * 0.11) - (b2[0] * 0.3 + b2[1] * 0.59 + b2[2] * 0.11) })
               const pick = samples[Math.floor(samples.length * 0.72)] || samples[samples.length - 1]
-              map[b.id] = 'rgb(' + pick[0] + ',' + pick[1] + ',' + pick[2] + ')'
+              return 'rgb(' + pick[0] + ',' + pick[1] + ',' + pick[2] + ')'
+            }
+            const blocks = (pg.blocks || []).filter(function (b) { return b.kind === 'text' || !b.kind })
+            for (let i = 0; i < blocks.length; i++) {
+              const c = sampleBox(blocks[i].bbox)
+              if (c) map[blocks[i].id] = c
+            }
+            const ocrNow = ocrRef.current || {}
+            const images = pg.images || []
+            for (let i = 0; i < images.length; i++) {
+              const im = images[i]
+              const o = ocrNow[im.id]
+              if (!o || o.status !== 'done' || !o.lines) continue
+              const iw = im.width || 1, ih = im.height || 1
+              const sx = (im.bbox[2] - im.bbox[0]) / iw, sy = (im.bbox[3] - im.bbox[1]) / ih
+              for (let j = 0; j < o.lines.length; j++) {
+                const line = o.lines[j]
+                if (!line || !line.bbox || !hasLetters(line.text)) continue
+                const lb = line.bbox
+                const pb = [im.bbox[0] + lb[0] * sx, im.bbox[1] + lb[1] * sy, im.bbox[0] + lb[2] * sx, im.bbox[1] + lb[3] * sy]
+                const c = sampleBox(pb)
+                if (c) map['line:' + im.id + ':' + line.id] = c
+              }
             }
             setBgMap(map)
           } catch (e) { /* tainted canvas: keep white patches */ }
         }
         img.src = fileUrl(d.docId, pg.file)
         return function () { cancelled = true }
-      }, [view, doc && doc.docId, page])
+      }, [view, doc && doc.docId, page, ocr])
 
       React.useEffect(function () {
         if (!props.open) return undefined
@@ -477,19 +498,40 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function translateLines(imageId, lines) {
+      async function translateLines(imageId, lines, force) {
         const todo = lines.filter(function (l) { return hasLetters(l.text) })
         let next = 0, done = 0
         setLineProg(function (p) { const n = Object.assign({}, p); n[imageId] = { done: 0, total: todo.length }; return n })
         async function worker() {
           while (next < todo.length) {
             const line = todo[next++]
-            await fetchLineTranslation(imageId, line, false)
+            await fetchLineTranslation(imageId, line, !!force)
             done++
             setLineProg(function (p) { const n = Object.assign({}, p); n[imageId] = { done: done, total: todo.length }; return n })
           }
         }
-        await Promise.all([worker(), worker()])
+        const nWorkers = Math.min(4, todo.length || 1)
+        await Promise.all(Array.from({ length: nWorkers }, worker))
+      }
+
+      // OCR + translate every image on a page alongside the text blocks (bounded to one OCR at a time).
+      async function startPageImages(p, force) {
+        const d = docRef.current
+        if (!d) return
+        const pg = d.pages[p]
+        if (!pg) return
+        const images = pg.images || []
+        for (let i = 0; i < images.length; i++) {
+          const im = images[i]
+          const key = d.docId + ':' + im.id
+          if (imgJobsRef.current[key]) continue
+          const job = (async function () {
+            const lines = await ensureOcr(im, false)
+            if (lines && lines.length) await translateLines(im.id, lines, !!force)
+          })()
+          imgJobsRef.current[key] = job
+          try { await job } catch (e) { /* per-image errors stay visible in the image detail panel */ } finally { delete imgJobsRef.current[key] }
+        }
       }
 
       async function translateWholeImage(image, force) {
@@ -545,6 +587,7 @@ window.__ModuleLoader__.load({
         if (!d) return
         const pageObj = d.pages[p]
         if (!pageObj) return
+        startPageImages(p, !!force).catch(function () { /* ignore */ })
         const bl = visibleBlocks(pageObj, false)
         const todo = bl.filter(function (b) {
           const cur = resultsRef.current['b:' + d.docId + ':' + b.id]
@@ -576,7 +619,8 @@ window.__ModuleLoader__.load({
             if (preRun.current === runId) setPre(function (prev) { return Object.assign({}, prev, { running: true, done: done, total: todo.length, page: p }) })
           }
         }
-        await Promise.all([worker(), worker()])
+        const nWorkers = Math.min(4, todo.length || 1)
+        await Promise.all(Array.from({ length: nWorkers }, worker))
         if (preRun.current === runId) setPre(function (prev) { return Object.assign({}, prev, { running: false, done: done, total: todo.length, page: p }) })
       }
 
@@ -833,6 +877,18 @@ window.__ModuleLoader__.load({
       const blocksVis = visibleBlocks(pageObj, showSmall)
       const hiddenCount = blocksAll.length - blocksVis.length
       const totalImages = doc.pages.reduce(function (n, p) { return n + ((p.images || []).length) }, 0)
+      const pageImgs = pageObj ? (pageObj.images || []) : []
+      let imgDone = 0
+      for (const im of pageImgs) {
+        const o = ocr[im.id]
+        if (!o || o.status !== 'done' || !o.lines) continue
+        const need = o.lines.filter(function (l) { return hasLetters(l.text) })
+        if (!need.length) { imgDone++; continue }
+        let all = true
+        for (const l of need) { const r = results[kLine(im.id, l.id)]; if (!(r && r.status === 'done')) { all = false; break } }
+        if (all) imgDone++
+      }
+      const imgProgPill = pageImgs.length ? h('span', { style: { color: imgDone >= pageImgs.length ? C.ok : C.sub, background: C.bg2, padding: '4px 10px', borderRadius: 999 } }, '图片 ' + imgDone + '/' + pageImgs.length) : null
 
       // ---- overlays on the page image ----
       let lineOverlay = null
@@ -925,6 +981,7 @@ window.__ModuleLoader__.load({
         pre.running ? h('span', { style: { color: C.brand, background: 'rgba(37,99,235,.08)', padding: '4px 10px', borderRadius: 999, fontWeight: 600 } }, '预翻译 ' + pre.done + '/' + pre.total) : null,
         pre.running ? h('button', { type: 'button', style: btn, onClick: cancelPre }, '取消') : null,
         pre.total > 0 && !pre.running ? h('span', { style: { color: C.sub, background: C.bg2, padding: '4px 10px', borderRadius: 999 } }, '已译 ' + pre.done + '/' + pre.total) : null,
+        imgProgPill,
         h('button', { type: 'button', style: btn, title: '显示/隐藏碎片与页眉', onClick: function () { setShowSmall(!showSmall) } }, showSmall ? '隐藏碎片' : '显示碎片' + (hiddenCount > 0 ? ' (' + hiddenCount + ')' : '')),
         zoomGroup,
         h('div', { style: { flex: 1 } }),
@@ -940,6 +997,7 @@ window.__ModuleLoader__.load({
         pre.running ? h('span', { style: { color: C.brand, background: 'rgba(37,99,235,.08)', padding: '4px 10px', borderRadius: 999, fontWeight: 600 } }, '预翻译 ' + pre.done + '/' + pre.total) : null,
         pre.running ? h('button', { type: 'button', style: btn, onClick: cancelPre }, '取消') : null,
         pre.total > 0 && !pre.running ? h('span', { style: { color: C.sub, background: C.bg2, padding: '4px 10px', borderRadius: 999 } }, '已译 ' + pre.done + '/' + pre.total) : null,
+        imgProgPill,
         h('button', { type: 'button', style: btn, title: '显示/隐藏碎片与页眉', onClick: function () { setShowSmall(!showSmall) } }, showSmall ? '隐藏碎片' : '显示碎片' + (hiddenCount > 0 ? ' (' + hiddenCount + ')' : '')),
         h('div', { style: { flex: 1 } }),
         error ? h('span', { style: { color: C.err } }, error) : null,
@@ -952,6 +1010,7 @@ window.__ModuleLoader__.load({
         pre.running ? h('span', { style: { color: C.brand, background: 'rgba(37,99,235,.08)', padding: '4px 10px', borderRadius: 999, fontWeight: 600 } }, '预翻译 ' + pre.done + '/' + pre.total) : null,
         pre.running ? h('button', { type: 'button', style: btn, onClick: cancelPre }, '取消') : null,
         pre.total > 0 && !pre.running ? h('span', { style: { color: C.sub, background: C.bg2, padding: '4px 10px', borderRadius: 999 } }, '已译 ' + pre.done + '/' + pre.total) : null,
+        imgProgPill,
         h('button', { type: 'button', style: btn, title: '显示/隐藏碎片与页眉', onClick: function () { setShowSmall(!showSmall) } }, showSmall ? '隐藏碎片' : '显示碎片' + (hiddenCount > 0 ? ' (' + hiddenCount + ')' : '')),
         zoomGroup,
         h('div', { style: { flex: 1 } }),
@@ -1136,6 +1195,40 @@ window.__ModuleLoader__.load({
         })
       }
 
+      function renderRightLinePatches(page) {
+        if (!page) return null
+        const out = []
+        const scale = (pageBoxW || 600) / (page.width || 1)
+        for (const im of page.images || []) {
+          const o = ocr[im.id]
+          if (!o || o.status !== 'done' || !o.lines) continue
+          const iw = im.width || 1, ih = im.height || 1
+          const sx = (im.bbox[2] - im.bbox[0]) / iw, sy = (im.bbox[3] - im.bbox[1]) / ih
+          for (const line of o.lines) {
+            if (!line || !line.bbox || !hasLetters(line.text)) continue
+            const r = results[kLine(im.id, line.id)] || {}
+            if (r.status !== 'done' || !r.text) continue
+            const lb = line.bbox
+            const pb = [im.bbox[0] + lb[0] * sx, im.bbox[1] + lb[1] * sy, im.bbox[0] + lb[2] * sx, im.bbox[1] + lb[3] * sy]
+            const exp = expandBox(pb, page, 0.8)
+            const wPx = Math.max(8, (exp.bbox[2] - exp.bbox[0]) * scale)
+            const hPx = Math.max(6, (exp.bbox[3] - exp.bbox[1]) * scale)
+            const txt = String(r.text || '').replace(/\r/g, '').replace(/([^\n])\n(?!\n)/g, '$1 ').replace(/\n{2,}/g, '\n')
+            const fs = fitBlockFont(txt, wPx - 2, hPx - 1)
+            out.push(h('div', {
+              key: 'rl-' + im.id + '-' + line.id, title: txt, className: 'pt-page-patch',
+              style: Object.assign({
+                position: 'absolute', zIndex: 3, cursor: 'default', pointerEvents: 'none', overflow: 'hidden', boxSizing: 'border-box',
+                background: bgMap['line:' + im.id + ':' + line.id] || '#fff', color: '#0f172a',
+                padding: '0 1px', borderRadius: 1, fontSize: fs + 'px', lineHeight: 1.25, fontWeight: 500,
+                fontFamily: '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif',
+              }, exp.style),
+            }, txt))
+          }
+        }
+        return out
+      }
+
       const pdfDetail = (function () {
         if (!sel || sel.kind !== 'block') return null
         const block = findBlockById(sel.id) || { id: sel.id, text: sel.text || '' }
@@ -1190,7 +1283,8 @@ window.__ModuleLoader__.load({
               h('div', { ref: rightPageRef, style: pdfPageStyle },
                 pageObj ? h('img', { src: fileUrl(doc.docId, pageObj.file), alt: 'translated page ' + (page + 1), draggable: false, style: pdfImgStyle }) : null,
                 renderImageHotspots(pageObj),
-                renderRightBlockPatches(pageObj)
+                renderRightBlockPatches(pageObj),
+                renderRightLinePatches(pageObj)
               )
             )
           )
