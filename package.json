@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-pdf-translate",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "PDF 点选翻译：上传 PDF，点段落看译文，点图片行级翻译，可导出中文图。",
   "license": "AGPL-3.0-or-later",
   "author": "dsh-plugin-pdf-translate",
