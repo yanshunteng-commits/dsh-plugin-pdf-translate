@@ -34,6 +34,15 @@ window.__ModuleLoader__.load({
       return API + '/export-file/' + encodeURIComponent(docId) + '/' + encodeURIComponent(file)
     }
     function hasLetters(s) { return /[A-Za-z\u4e00-\u9fff]/.test(String(s || '')) }
+    function cleanDisplayText(text) {
+      let t = String(text == null ? '' : text)
+      t = t.replace(/\u00AD\s*/g, '')
+      t = t.replace(/([A-Za-z])-\s*\n\s*([a-z])/g, '$1-$2')
+      t = t.replace(/[\u200B-\u200D\uFEFF]/g, '')
+      t = t.replace(/[ \t]*\n[ \t]*/g, ' ')
+      t = t.replace(/[ \t]{2,}/g, ' ')
+      return t.trim()
+    }
 
     function postJson(path, body, timeoutMs) {
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null
@@ -83,6 +92,11 @@ window.__ModuleLoader__.load({
       cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
     }
     const btnDisabled = Object.assign({}, btn, { opacity: 0.4, cursor: 'default' })
+    const smallBtn = {
+      height: 24, padding: '0 8px', borderRadius: 6, fontSize: 11.5, lineHeight: '22px',
+      border: '1px solid ' + C.border2, background: 'transparent', color: C.text,
+      cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
+    }
     const taStyle = {
       width: '100%', boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit',
       fontSize: 12.5, lineHeight: 1.6, color: C.text, background: C.bg2,
@@ -147,6 +161,7 @@ window.__ModuleLoader__.load({
       const [batch, setBatch] = React.useState(null)
       const [lineProg, setLineProg] = React.useState({})
       const [narrow, setNarrow] = React.useState(false)
+      const [view, setView] = React.useState('bilingual')
 
       const fileRef = React.useRef(null)
       const resultsRef = React.useRef(results); resultsRef.current = results
@@ -195,6 +210,15 @@ window.__ModuleLoader__.load({
         window.addEventListener('resize', onResize)
         return function () { window.removeEventListener('resize', onResize) }
       }, [])
+
+      // In the bilingual reader, keep the selected paragraph row in view when navigating with keys.
+      React.useEffect(function () {
+        if (view !== 'bilingual' || !sel || sel.kind !== 'block') return
+        try {
+          const el = document.querySelector('[data-pt-block="' + sel.id + '"]')
+          if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' })
+        } catch (e) { /* ignore */ }
+      }, [view, sel && sel.kind, sel && sel.id])
 
       React.useEffect(function () {
         if (!props.open) return undefined
@@ -363,7 +387,7 @@ window.__ModuleLoader__.load({
         setPre(function (p) { return Object.assign({}, p, { running: false }) })
       }
 
-      async function startPre(p) {
+      async function startPre(p, force) {
         const d = docRef.current
         if (!d) return
         const pageObj = d.pages[p]
@@ -371,6 +395,7 @@ window.__ModuleLoader__.load({
         const bl = visibleBlocks(pageObj, false)
         const todo = bl.filter(function (b) {
           const cur = resultsRef.current['b:' + d.docId + ':' + b.id]
+          if (force) return !(cur && cur.status === 'loading')
           return !(cur && (cur.status === 'loading' || cur.status === 'done'))
         })
         if (!todo.length) {
@@ -387,7 +412,7 @@ window.__ModuleLoader__.load({
             const key = 'b:' + d.docId + ':' + b.id
             setResults(function (r) { const n = Object.assign({}, r); n[key] = { status: 'loading' }; return n })
             try {
-              const j = await postJson('/translate', { docId: d.docId, blockId: b.id })
+              const j = await postJson('/translate', { docId: d.docId, blockId: b.id, force: !!force })
               if (preRun.current !== runId) return
               setResults(function (r) { const n = Object.assign({}, r); n[key] = { status: 'done', text: j.translation || '' }; return n })
             } catch (e) {
@@ -477,7 +502,7 @@ window.__ModuleLoader__.load({
         const r = results[key] || { status: 'loading' }
         const parts = [
           h('div', { key: 't', style: { fontSize: 12, color: C.sub, margin: '0 0 6px' } }, '原文（' + sel.id + '）'),
-          h('div', { key: 'o', style: { fontSize: 13, lineHeight: 1.75, whiteSpace: 'pre-wrap', marginBottom: 16, color: C.text } }, block.text || sel.text || ''),
+          h('div', { key: 'o', style: { fontSize: 13, lineHeight: 1.75, whiteSpace: 'pre-wrap', marginBottom: 16, color: C.text } }, cleanDisplayText(block.text || sel.text || '')),
           h('div', { key: 't2', style: { fontSize: 12, color: C.sub, margin: '0 0 6px' } }, '中文译文'),
         ]
         if (r.status === 'loading') parts.push(h('div', { key: 'ld', style: { fontSize: 13, color: C.brand } }, '翻译中…'))
@@ -586,11 +611,24 @@ window.__ModuleLoader__.load({
       }
 
       // ------------------------------------------------------------ layout
+      const tabStyle = function (active) {
+        return {
+          height: 26, padding: '0 10px', borderRadius: 8, fontSize: 12, lineHeight: '26px',
+          border: '1px solid ' + (active ? C.brand : 'transparent'),
+          background: active ? C.bg : 'transparent', color: active ? C.brand : C.sub,
+          fontWeight: active ? 600 : 400, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
+        }
+      }
+
       const header = h('div', {
         style: { display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid ' + C.border, flex: '0 0 auto' },
       },
         h('div', { style: { fontSize: 15, fontWeight: 700, letterSpacing: '.2px', whiteSpace: 'nowrap' } }, 'PDF 点选翻译'),
         doc ? h('div', { style: { fontSize: 12, color: C.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 } }, (doc.name || '') + ' · ' + doc.pageCount + ' 页') : h('div', { style: { flex: 1 } }),
+        doc ? h('div', { style: { display: 'flex', gap: 2, padding: 3, borderRadius: 10, background: C.bg2, flex: '0 0 auto' } },
+          h('button', { type: 'button', style: tabStyle(view === 'bilingual'), onClick: function () { setView('bilingual') } }, '对照阅读'),
+          h('button', { type: 'button', style: tabStyle(view === 'page'), onClick: function () { setView('page') } }, '原版页面')
+        ) : null,
         doc ? h('button', { type: 'button', style: btn, onClick: function () { setGlossaryDraft(glossary); setShowGlossary(!showGlossary) } }, '术语表') : null,
         doc ? h('button', { type: 'button', style: btn, onClick: function () { if (fileRef.current) fileRef.current.click() } }, '更换 PDF') : null,
         h('button', {
@@ -622,7 +660,7 @@ window.__ModuleLoader__.load({
               style: { border: '2px dashed ' + (drag ? C.brand : C.border2), borderRadius: 14, padding: '48px 24px', textAlign: 'center', cursor: 'pointer', background: drag ? C.bg2 : 'transparent' },
             },
               h('div', { style: { fontSize: 16, fontWeight: 600, marginBottom: 8 } }, '点击选择 PDF，或把 PDF 拖到这里'),
-              h('div', { style: { fontSize: 12, color: C.sub, lineHeight: 1.7 } }, '上传后逐页显示：点段落看译文；点图片 → OCR 行框 → 点行看译文 → 可导出中文图。'),
+              h('div', { style: { fontSize: 12, color: C.sub, lineHeight: 1.7 } }, '上传后进入「对照阅读」：左原文、右译文逐段对照；切换到「原版页面」可点图片做 OCR 行级翻译和导出中文图。'),
               busy ? h('div', { style: { marginTop: 16, fontSize: 13, color: C.brand } }, busy) : null,
               error ? h('div', { style: { marginTop: 16, fontSize: 13, color: C.err, whiteSpace: 'pre-wrap' } }, error) : null
             ),
@@ -717,6 +755,7 @@ window.__ModuleLoader__.load({
 
       const toolRow = h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderBottom: '1px solid ' + C.border, flex: '0 0 auto', fontSize: 12, flexWrap: 'wrap' } },
         h('button', { type: 'button', style: btn, onClick: function () { startPre(page) } }, '翻译本页'),
+        h('button', { type: 'button', style: btn, title: '忽略已有缓存，重新翻译本页所有段落', onClick: function () { startPre(page, true) } }, '重译本页'),
         pre.running ? h('span', { style: { color: C.brand } }, '预翻译 ' + pre.done + '/' + pre.total) : null,
         pre.running ? h('button', { type: 'button', style: btn, onClick: cancelPre }, '取消') : null,
         pre.total > 0 && !pre.running ? h('span', { style: { color: C.sub } }, '已译 ' + pre.done + '/' + pre.total) : null,
@@ -730,6 +769,97 @@ window.__ModuleLoader__.load({
         batch ? h('span', { style: { color: batch.running ? C.brand : C.ok } }, batch.label + ' ' + batch.done + '/' + batch.total) : null,
         h('button', { type: 'button', style: btn, onClick: exportPageImages }, '导出本页图'),
         h('button', { type: 'button', style: btn, onClick: exportAllImages }, '导出全文图')
+      )
+
+      const bilingualToolRow = h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderBottom: '1px solid ' + C.border, flex: '0 0 auto', fontSize: 12, flexWrap: 'wrap' } },
+        h('button', { type: 'button', style: btn, onClick: function () { startPre(page) } }, '翻译本页'),
+        h('button', { type: 'button', style: btn, title: '忽略已有缓存，重新翻译本页所有段落', onClick: function () { startPre(page, true) } }, '重译本页'),
+        pre.running ? h('span', { style: { color: C.brand } }, '预翻译 ' + pre.done + '/' + pre.total) : null,
+        pre.running ? h('button', { type: 'button', style: btn, onClick: cancelPre }, '取消') : null,
+        pre.total > 0 && !pre.running ? h('span', { style: { color: C.sub } }, '已译 ' + pre.done + '/' + pre.total) : null,
+        h('button', { type: 'button', style: btn, title: '显示/隐藏碎片与页眉', onClick: function () { setShowSmall(!showSmall) } }, showSmall ? '隐藏碎片' : '显示碎片' + (hiddenCount > 0 ? ' (' + hiddenCount + ')' : '')),
+        h('div', { style: { flex: 1 } }),
+        error ? h('span', { style: { color: C.err } }, error) : null,
+        batch ? h('span', { style: { color: batch.running ? C.brand : C.ok } }, batch.label + ' ' + batch.done + '/' + batch.total) : null
+      )
+
+      const rowGrid = narrow ? '1fr' : 'minmax(0, 1fr) minmax(0, 1fr)'
+      const imageStrip = pageObj && pageObj.images.length > 0 ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: '1px solid ' + C.border, background: C.bg1, flexWrap: 'wrap', flex: '0 0 auto' } },
+        h('span', { style: { fontSize: 12, color: C.sub } }, '本页图片：'),
+        pageObj.images.map(function (im) {
+          return h('button', {
+            key: im.id, type: 'button', title: '点击打开图片 OCR / 行级翻译 / 导出中文图',
+            onClick: function () { setView('page'); selectImage(im) },
+            style: { padding: 0, border: '1px solid ' + C.border2, borderRadius: 6, overflow: 'hidden', background: '#fff', cursor: 'pointer', height: 54 },
+          }, h('img', { src: fileUrl(doc.docId, im.file), alt: im.id, style: { height: '100%', display: 'block' } }))
+        }),
+        h('span', { style: { fontSize: 11.5, color: C.sub } }, '点击图片进入「原版页面」做 OCR 行级翻译或导出中文图')
+      ) : null
+
+      const colHeader = h('div', { style: { position: 'sticky', top: 0, zIndex: 5, display: 'grid', gridTemplateColumns: rowGrid, background: C.bg1, borderBottom: '1px solid ' + C.border, fontSize: 12, color: C.sub, fontWeight: 600 } },
+        h('div', { style: { padding: '10px 16px', borderRight: narrow ? 'none' : '1px solid ' + C.border, borderBottom: narrow ? '1px solid ' + C.border : 'none' } }, '原文'),
+        h('div', { style: { padding: '10px 16px' } }, '中文译文')
+      )
+
+      const bilingualRows = blocksVis.map(function (b, idx) {
+        const r = results[kBlock(b.id)] || {}
+        const active = sel && sel.kind === 'block' && sel.id === b.id
+        const original = cleanDisplayText(b.text)
+        let rightCell
+        if (r.status === 'done') {
+          rightCell = h('div', null,
+            h('div', { style: { fontSize: 14, lineHeight: 1.85, whiteSpace: 'pre-wrap', color: C.text } }, r.text || ''),
+            h('div', { style: { display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' } },
+              h('button', { type: 'button', style: smallBtn, onClick: function (ev) { ev.stopPropagation(); copyText(r.text || '') } }, '复制'),
+              h('button', { type: 'button', style: smallBtn, onClick: function (ev) { ev.stopPropagation(); translateBlock(b, true) } }, '重译'),
+              h('button', { type: 'button', style: Object.assign({}, smallBtn, { borderColor: C.brand, color: C.brand }), title: '对照英文原文润色中文译文，使表达更通顺', onClick: function (ev) { ev.stopPropagation(); translateBlock(b, false, true) } }, '润色')
+            )
+          )
+        } else if (r.status === 'loading') {
+          rightCell = h('div', { style: { fontSize: 13, color: C.brand } }, '翻译中…')
+        } else if (r.status === 'error') {
+          rightCell = h('div', null,
+            h('div', { style: { fontSize: 12.5, color: C.err, whiteSpace: 'pre-wrap' } }, (r.error || '翻译失败')),
+            h('button', { type: 'button', style: Object.assign({}, smallBtn, { marginTop: 8 }), onClick: function (ev) { ev.stopPropagation(); translateBlock(b, true) } }, '重试')
+          )
+        } else {
+          rightCell = h('div', { style: { fontSize: 13, color: C.sub } }, '尚未翻译', ' ',
+            h('button', { type: 'button', style: Object.assign({}, smallBtn, { marginLeft: 4 }), onClick: function (ev) { ev.stopPropagation(); translateBlock(b, false) } }, '翻译')
+          )
+        }
+        return h('div', {
+          key: b.id, 'data-pt-block': b.id,
+          onClick: function () { translateBlock(b, false) },
+          style: {
+            display: 'grid', gridTemplateColumns: rowGrid, cursor: 'pointer',
+            borderBottom: '1px solid ' + C.border,
+            background: active ? 'rgba(37,99,235,.06)' : 'transparent',
+            outline: active ? '1px solid ' + C.brand : 'none', outlineOffset: -1,
+          },
+        },
+          h('div', { style: { padding: '14px 16px', borderRight: narrow ? 'none' : '1px solid ' + C.border, borderBottom: narrow ? '1px solid ' + C.border : 'none', minWidth: 0 } },
+            h('div', { style: { fontSize: 11, color: C.sub, marginBottom: 6, display: 'flex', gap: 8, alignItems: 'center' } },
+              h('span', null, '第 ' + (idx + 1) + ' 段 · ' + b.id),
+              b.kind && b.kind !== 'text' ? h('span', { style: { padding: '1px 6px', borderRadius: 6, background: C.bg2, color: C.sub } }, b.kind) : null
+            ),
+            h('div', { style: { fontSize: 13.5, lineHeight: 1.8, whiteSpace: 'pre-wrap', color: C.text } }, original)
+          ),
+          h('div', { style: { padding: '14px 16px', minWidth: 0 } }, rightCell)
+        )
+      })
+
+      const glossaryModal = showGlossary ? h('div', {
+        style: { position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(15,23,42,.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 },
+        onMouseDown: function (e) { if (e.target === e.currentTarget) setShowGlossary(false) },
+      }, h('div', { style: { width: 'min(560px, 92%)', maxHeight: '86%', overflow: 'auto', background: C.bg, border: '1px solid ' + C.border, borderRadius: 12, padding: 18, boxShadow: '0 20px 60px rgba(0,0,0,.3)' } }, renderGlossaryEditor())) : null
+
+      const bilingual = h('div', { style: { position: 'relative', flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' } },
+        navRow, bilingualToolRow, imageStrip,
+        h('div', { style: { flex: '1 1 auto', overflow: 'auto', background: C.bg1 } },
+          colHeader,
+          blocksVis.length ? bilingualRows : h('div', { style: { padding: 24, color: C.sub, fontSize: 13 } }, '本页没有可显示的段落；可点「显示碎片」查看全部文本块。')
+        ),
+        glossaryModal
       )
 
       const left = h('div', { style: { flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', borderRight: narrow ? 'none' : '1px solid ' + C.border, borderBottom: narrow ? '1px solid ' + C.border : 'none' } },
@@ -771,8 +901,8 @@ window.__ModuleLoader__.load({
         style: rootStyle,
         onMouseDown: function (e) { if (e.target === e.currentTarget) props.onClose() },
       }, h('div', {
-        style: { width: 'min(1320px, 96vw)', height: 'min(880px, 92vh)', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, borderRadius: 16, border: '1px solid ' + C.border, boxShadow: '0 24px 80px rgba(0,0,0,.35)', overflow: 'hidden', fontFamily: 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
-      }, header, h('div', { style: { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row' } }, left, right)))
+        style: { width: view === 'bilingual' ? 'min(1480px, 97vw)' : 'min(1320px, 96vw)', height: 'min(880px, 92vh)', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, borderRadius: 16, border: '1px solid ' + C.border, boxShadow: '0 24px 80px rgba(0,0,0,.35)', overflow: 'hidden', fontFamily: 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
+      }, header, view === 'bilingual' ? bilingual : h('div', { style: { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row' } }, left, right)))
     }
 
     // ---------------------------------------------------------------- plugin
