@@ -273,14 +273,14 @@ window.__ModuleLoader__.load({
       }
 
       // ------------------------------------------------------------ translation
-      async function translateBlock(block, force) {
+      async function translateBlock(block, force, polish) {
         setSel({ kind: 'block', id: block.id, text: block.text, page: page })
         const key = kBlock(block.id)
         const cur = resultsRef.current[key]
-        if (!force && cur && (cur.status === 'loading' || cur.status === 'done')) return
+        if (!force && !polish && cur && (cur.status === 'loading' || cur.status === 'done')) return
         setResults(function (r) { const n = Object.assign({}, r); n[key] = { status: 'loading' }; return n })
         try {
-          const j = await postJson('/translate', { docId: doc.docId, blockId: block.id, force: !!force })
+          const j = await postJson('/translate', { docId: doc.docId, blockId: block.id, force: !!force, polish: !!polish })
           setResults(function (r) { const n = Object.assign({}, r); n[key] = { status: 'done', text: j.translation || '' }; return n })
         } catch (e) {
           setResults(function (r) { const n = Object.assign({}, r); n[key] = { status: 'error', error: String((e && e.message) || e) }; return n })
@@ -486,7 +486,8 @@ window.__ModuleLoader__.load({
           parts.push(h('div', { key: 'tr', style: { fontSize: 14, lineHeight: 1.85, whiteSpace: 'pre-wrap', color: C.text } }, r.text || ''))
           parts.push(h('div', { key: 'act', style: { display: 'flex', gap: 8, marginTop: 12 } },
             h('button', { type: 'button', style: btn, onClick: function () { copyText(r.text || '') } }, '复制译文'),
-            h('button', { type: 'button', style: btn, onClick: function () { translateBlock(block, true) } }, '重译')
+            h('button', { type: 'button', style: btn, onClick: function () { translateBlock(block, true) } }, '重译'),
+            h('button', { type: 'button', style: Object.assign({}, btn, { borderColor: C.brand, color: C.brand }), title: '对照英文原文润色中文译文，使表达更通顺', onClick: function () { translateBlock(block, false, true) } }, '润色')
           ))
         }
         return h('div', null, parts)
@@ -763,7 +764,7 @@ window.__ModuleLoader__.load({
       },
         h('div', { style: { padding: '10px 14px', borderBottom: '1px solid ' + C.border, fontSize: 12, color: C.sub } }, '译文 / 导出'),
         h('div', { style: { flex: '1 1 auto', overflow: 'auto', padding: '14px 16px' } }, rightBody),
-        h('div', { style: { padding: '8px 14px', borderTop: '1px solid ' + C.border, fontSize: 11, color: C.sub, lineHeight: 1.6 } }, '翻译由当前默认模型完成；图片 OCR 为本地 RapidOCR。快捷键：↑↓ 切段，←→ 翻页，Esc 关闭。')
+        h('div', { style: { padding: '8px 14px', borderTop: '1px solid ' + C.border, fontSize: 11, color: C.sub, lineHeight: 1.6 } }, '翻译由当前默认模型完成；段落详情可点「润色」对照原文进一步打磨；图片 OCR 为本地 RapidOCR。快捷键：↑↓ 切段，←→ 翻页，Esc 关闭。')
       )
 
       return h('div', {

@@ -26,12 +26,65 @@ const glossaries = new Map()    // docId -> glossary text
 const ocrCache = new Map()      // docId|imageId -> lines[]
 const pending = new Map()
 
-const BLOCK_SYSTEM = '你是学术论文翻译。把用户给出的英文段落翻译成准确、通顺的简体中文。只输出译文，不要解释，不要加引号或前后缀。保留数字、单位、公式、文献引用编号和专有名词；术语首次出现时可括注英文原文。'
-const IMAGE_SYSTEM = '你是学术论文插图翻译助手。用户会给你一张论文插图。请识别图中全部文字（标题、坐标轴、图例、标注等），逐项翻译成简体中文。每行一条，格式：原文 => 译文。保留数字、单位、缩写与数学符号；如果图中没有文字，只回答「（图片无文字）」。不要解释。'
+const PROMPT_VERSION = 'v3-20261229'
+
+const BLOCK_SYSTEM = [
+  '你是一名资深的学术论文翻译，擅长将英文论文准确、流畅地译成符合中文学术表达习惯的简体中文。请严格遵守：',
+  '1. 忠实准确：完整传达原文的信息、逻辑关系、限定条件和语气，不增译、不漏译、不解释。',
+  '2. 通顺自然：按中文表达习惯组织句子，避免逐词直译和翻译腔；必要时可拆分长句或调整语序，但不能改变原意；句子之间要衔接流畅，使用规范的中文标点。',
+  '3. 术语规范：专业术语采用领域通用译法，首次出现时可括注英文原文；同一术语前后保持一致；若提供了术语表，必须严格采用术语表中的译法。',
+  '4. 原样保留：数字、单位、公式、变量符号、文献引用编号（如 [12]）、图表编号、网址、邮箱、DOI 等不要翻译或改写。',
+  '5. 片段处理：输入可能是论文中的段落或从版面切分出的片段；请结合上下文理解。若原文以不完整的句子开头或结尾，译文要尽量自然地衔接，不臆造原文没有的内容，也不要添加“接上文”“未完”等说明。',
+  '6. 只输出译文：不要输出原文、解释、注释、Markdown 标记、包裹译文的引号，也不要添加“译文如下”“完整译文”等任何引导语。',
+].join('\n')
+
+const LINE_SYSTEM = [
+  '你是学术论文图表文字翻译，负责翻译从论文插图或表格中 OCR 得到的一行英文文字。',
+  '要求：准确、简洁、通顺，适合放回图中；保留数字、单位、符号、缩写和变量；术语与提供的上下文保持一致；不要添加原文没有的内容；只输出这一行的简体中文译文，不要解释，不要加引号或引导语。',
+].join('\n')
+
+const IMAGE_SYSTEM = [
+  '你是学术论文插图翻译助手。用户会给你一张论文插图。请识别图中全部文字（标题、坐标轴、图例、标注等），逐项翻译成简体中文。',
+  '每行一条，格式：原文 => 译文。',
+  '要求：忠实准确、简洁通顺；保留数字、单位、缩写、公式与数学符号；专业术语使用领域通用译法并前后一致；严格采用用户提供的术语表；不要解释。若图中没有文字，只回答「（图片无文字）」。',
+].join('\n')
+
+const POLISH_SYSTEM = [
+  '你是中文学术论文编辑，负责对照英文原文润色中文译文。',
+  '请逐句核对原文与译文，修正误译、漏译、生硬直译、语序不当、标点错误和术语不统一，使译文准确、通顺、符合中文学术表达习惯。',
+  '不得改变原意，不得增删信息，不要解释修改过程，不要输出原文，不要加引导语或包裹译文的引号。只输出润色后的完整简体中文译文。',
+].join('\n')
 
 function errText(e) { return e && e.message ? e.message : String(e) }
 function sha1(s) { return createHash('sha1').update(s, 'utf8').digest('hex') }
 function hasLetters(s) { return /[A-Za-z\u4e00-\u9fff]/.test(String(s || '')) }
+
+// Clean PDF extraction artifacts before the text is translated or hashed into the cache.
+// Soft hyphens (U+00AD) mark a word broken across lines and must be removed entirely;
+// an ASCII hyphen at a line break (e.g. mixed-<newline>integer) is a real compound hyphen.
+function cleanSourceText(text) {
+  let t = String(text == null ? '' : text)
+  t = t.replace(/\u00AD\s*/g, '')
+  t = t.replace(/([A-Za-z])-\s*\n\s*([a-z])/g, '$1-$2')
+  t = t.replace(/[\u200B-\u200D\uFEFF]/g, '')
+  t = t.replace(/[ \t]*\n[ \t]*/g, ' ')
+  t = t.replace(/[ \t]{2,}/g, ' ')
+  return t.trim()
+}
+
+// Models occasionally add a preamble or code fence despite the prompt; strip the common forms.
+function stripModelArtifacts(text) {
+  let t = String(text == null ? '' : text).trim()
+  t = t.replace(/^```[a-zA-Z]*\s*\n?/, '').replace(/\n?```\s*$/, '').trim()
+  for (let i = 0; i < 4; i++) {
+    const before = t
+    t = t.replace(/^(?:以下是|下面是|这是)?(?:完整)?译文(?:如下)?\s*[:：]\s*/, '')
+    t = t.replace(/^【译文】\s*/, '')
+    t = t.replace(/^["“「『]([\s\S]*?)["”」』]$/, '$1').trim()
+    if (t === before) break
+  }
+  return t.trim()
+}
 
 function dshHome() { return process.env.DSH_HOME || path.join(os.homedir(), '.dsh') }
 function dataDir(config) { return (config && typeof config.dataDir === 'string' && config.dataDir) || path.join(dshHome(), 'pdf-translate') }
@@ -139,7 +192,7 @@ async function getGlossary(config, docId) {
 
 function textKey(text, glossary) {
   const g = glossary && glossary.trim() ? '\n##GLOSSARY##\n' + glossary.trim() : ''
-  return sha1(text + g)
+  return sha1(PROMPT_VERSION + '\n' + text + g)
 }
 
 // ---------------------------------------------------------------- manifest
@@ -167,17 +220,24 @@ function findImage(manifest, imageId) {
 }
 
 function blockContext(manifest, blockId) {
+  const list = []
   for (const page of manifest.pages || []) {
-    const bl = (page.blocks || []).filter((b) => !b.kind || b.kind === 'text')
-    const idx = bl.findIndex((b) => b.id === blockId)
-    if (idx >= 0) {
-      const parts = []
-      if (idx > 0) parts.push('上一段：' + bl[idx - 1].text.slice(0, 500))
-      if (idx < bl.length - 1) parts.push('下一段：' + bl[idx + 1].text.slice(0, 500))
-      return parts.join('\n')
+    for (const b of page.blocks || []) {
+      if (!b || typeof b.text !== 'string') continue
+      if (b.kind && b.kind !== 'text') continue
+      list.push({ id: b.id, page: page.index, text: cleanSourceText(b.text) })
     }
   }
-  return ''
+  const idx = list.findIndex((b) => b.id === blockId)
+  if (idx < 0) return ''
+  const parts = []
+  for (let k = idx - 2; k <= idx + 2; k++) {
+    if (k === idx || k < 0 || k >= list.length) continue
+    const b = list[k]
+    const label = k === idx - 1 ? '上一段' : k === idx - 2 ? '上上段' : k === idx + 1 ? '下一段' : '下下段'
+    parts.push(label + '（第 ' + b.page + ' 页）：' + b.text.slice(0, 500))
+  }
+  return parts.join('\n')
 }
 
 // ---------------------------------------------------------------- OCR
@@ -211,18 +271,30 @@ async function getOcrLines(config, docId, imageId, force = false) {
 }
 
 // ---------------------------------------------------------------- LLM
-function pickLeastEffort(info) {
+function pickEffort(info, sel, config) {
   const efforts = info && info.reasoning && Array.isArray(info.reasoning.efforts) ? info.reasoning.efforts : []
-  return efforts.length > 0 ? efforts[0].id : undefined
+  const ids = efforts.map((e) => e && e.id).filter((id) => typeof id === 'string' && id)
+  if (!ids.length) return undefined
+  const configured = config && typeof config.reasoningEffort === 'string' ? config.reasoningEffort.trim() : ''
+  if (configured && configured !== 'auto' && ids.includes(configured)) return configured
+  if (!configured || configured === 'auto') {
+    if (sel && typeof sel.reasoningEffort === 'string' && ids.includes(sel.reasoningEffort)) return sel.reasoningEffort
+    const def = info && info.reasoning && info.reasoning.defaultEffort
+    if (typeof def === 'string' && ids.includes(def)) return def
+  }
+  for (const pref of ['high', 'max', 'medium', 'low', 'minimal']) {
+    if (ids.includes(pref)) return pref
+  }
+  return ids[Math.min(ids.length - 1, Math.floor(ids.length / 2))] || ids[0]
 }
 
-async function streamLlm(ctx, { system, content, maxTokens }) {
+async function streamLlm(ctx, config, { system, content, maxTokens }) {
   const sel = ctx.agentDefaultModel.currentSelection()
   if (!sel || !sel.provider || !sel.model) throw new Error('未找到默认模型（agentDefaultModel.currentSelection() 为空）')
   let effort
   try {
     const info = await ctx.llm.resolveModelInfo(sel.provider, sel.model)
-    effort = pickLeastEffort(info)
+    effort = pickEffort(info, sel, config)
   } catch { /* leave default */ }
   const options = {
     provider: sel.provider,
@@ -232,7 +304,7 @@ async function streamLlm(ctx, { system, content, maxTokens }) {
     maxTokens,
   }
   if (effort !== undefined) options.reasoningEffort = effort
-  try { options.signal = AbortSignal.timeout(90000) } catch { /* older runtime */ }
+  try { options.signal = AbortSignal.timeout(120000) } catch { /* older runtime */ }
   let out = ''
   let finish
   for await (const chunk of ctx.llm.stream(options)) {
@@ -241,9 +313,9 @@ async function streamLlm(ctx, { system, content, maxTokens }) {
     else if (chunk.type === 'finish') finish = chunk.reason
   }
   if (finish && finish.kind === 'error') throw new Error((finish.failure && finish.failure.message) || '模型调用失败')
-  if (finish && finish.kind === 'aborted') throw new Error('模型调用被取消或超时（90 秒）')
+  if (finish && finish.kind === 'aborted') throw new Error('模型调用被取消或超时（120 秒）')
   if (finish && finish.kind === 'max-tokens') throw new Error('译文达到输出上限被截断，请重试')
-  const text = out.trim()
+  const text = stripModelArtifacts(out)
   if (!text) throw new Error('模型返回了空译文')
   return text
 }
@@ -276,27 +348,60 @@ function chunkText(text, maxLen = 1800) {
 
 async function translateText(ctx, config, text, opts = {}) {
   await ensureTextCache(config)
+  const source = cleanSourceText(text)
+  if (!source) return { translation: '', cached: true }
   const glossary = (opts.glossary || '').trim()
-  const context = (opts.context || '').trim()
+  const context = cleanSourceText(opts.context || '')
   const force = opts.force === true
-  const key = textKey(text, glossary)
-  if (!force && textCache.has(key)) return { translation: textCache.get(key), cached: true }
-  const chunks = chunkText(text, 1800)
-  const parts = []
-  for (let i = 0; i < chunks.length; i++) {
-    let sys = BLOCK_SYSTEM
-    if (glossary) sys += '\n\n术语表（必须严格遵守）：\n' + glossary
-    const prompt = []
-    if (context) prompt.push('上下文（同一页相邻段落，仅供理解，不要翻译）：\n' + context)
-    if (chunks.length > 1) prompt.push('这是长段落的第 ' + (i + 1) + '/' + chunks.length + ' 部分，请只翻译这一部分。')
-    prompt.push('请翻译下面这段文字：\n' + chunks[i])
-    const translation = await streamLlm(ctx, { system: sys, content: [{ type: 'text', text: prompt.join('\n\n') }], maxTokens: 4096 })
-    parts.push(translation)
+  const polish = opts.polish === true
+  const line = opts.line === true
+  const key = textKey(source, glossary)
+  const pkey = key + ':polished'
+  if (polish && !force && textCache.has(pkey)) return { translation: textCache.get(pkey), cached: true }
+  let cached = false
+  let draft
+  if (!force && textCache.has(key)) {
+    draft = textCache.get(key)
+    cached = true
   }
-  const result = parts.join('\n\n')
-  textCache.set(key, result)
+  if (draft === undefined) {
+    const chunks = chunkText(source, 1800)
+    const parts = []
+    for (let i = 0; i < chunks.length; i++) {
+      let sys = line ? LINE_SYSTEM : BLOCK_SYSTEM
+      if (glossary) sys += '\n\n术语表（每行格式为「英文=中文」，必须严格采用指定译法）：\n' + glossary
+      const prompt = []
+      if (context) {
+        const ctxLabel = line ? '同一图片的上下文（仅供理解，不要翻译）：' : '上下文（同一篇论文中与待译内容相邻的段落，仅供理解，不要翻译）：'
+        prompt.push(ctxLabel + '\n' + context)
+      }
+      if (chunks.length > 1) {
+        prompt.push('以下长段落分 ' + chunks.length + ' 部分翻译。这是第 ' + (i + 1) + '/' + chunks.length + ' 部分：请只翻译本部分，保持与前文译文在术语、语气和句子衔接上的一致，不要重复前文，也不要添加任何说明。')
+        if (i > 0) prompt.push('前文译文（仅供衔接参考，不要重复翻译）：\n' + parts.join('\n').slice(-1200))
+      }
+      prompt.push('请将【待译文本】翻译成简体中文，只输出译文：\n' + chunks[i])
+      const translation = await streamLlm(ctx, config, { system: sys, content: [{ type: 'text', text: prompt.join('\n\n') }], maxTokens: 4096 })
+      parts.push(translation)
+    }
+    draft = parts.join('\n\n')
+    textCache.set(key, draft)
+    await saveTextCache(config)
+    cached = false
+  }
+  if (!polish) return { translation: draft, cached }
+  let sys = POLISH_SYSTEM
+  if (line) sys += '\n\n待润色的译文来自论文图表中的一行文字，请保持简洁，适合放回图中。'
+  if (glossary) sys += '\n\n术语表（每行格式为「英文=中文」，必须严格采用指定译法）：\n' + glossary
+  const prompt = []
+  if (context) prompt.push('上下文（仅供理解，不要翻译）：\n' + context)
+  prompt.push('英文原文：\n' + source)
+  prompt.push('待润色的中文译文：\n' + draft)
+  prompt.push('请对照英文原文润色上面的中文译文，只输出润色后的完整简体中文译文。')
+  const polished = await streamLlm(ctx, config, { system: sys, content: [{ type: 'text', text: prompt.join('\n\n') }], maxTokens: 4096 })
+  textCache.set(key, polished)
+  textCache.set(pkey, polished)
   await saveTextCache(config)
-  return { translation: result, cached: false }
+  return { translation: polished, cached: false }
 }
 
 async function mapPool(items, limit, fn) {
@@ -393,7 +498,7 @@ async function handleTranslate(ctx, config, req, res) {
   const glossary = await getGlossary(config, docId)
   const context = blockContext(manifest, blockId)
   try {
-    const r = await translateText(ctx, config, block.text, { context, glossary, force: body.force === true })
+    const r = await translateText(ctx, config, block.text, { context, glossary, force: body.force === true, polish: body.polish === true })
     sendJson(res, 200, { translation: r.translation, cached: r.cached })
   } catch (e) {
     sendJson(res, 502, { error: '翻译失败：' + errText(e) })
@@ -413,7 +518,7 @@ async function handleTranslateLine(ctx, config, req, res) {
     if (!hasLetters(line.text)) return sendJson(res, 200, { translation: line.text, cached: true })
     const glossary = await getGlossary(config, docId)
     const context = lines.map((l) => l.text).join(' / ').slice(0, 600)
-    const r = await translateText(ctx, config, line.text, { context, glossary, force: body.force === true })
+    const r = await translateText(ctx, config, line.text, { context, glossary, force: body.force === true, line: true })
     sendJson(res, 200, { translation: r.translation, cached: r.cached })
   } catch (e) {
     sendJson(res, 502, { error: '翻译失败：' + errText(e) })
@@ -455,13 +560,13 @@ async function handleExportImage(ctx, config, req, res) {
       if (!hasLetters(line.text)) continue
       const edited = edits && typeof edits[line.id] === 'string' ? edits[line.id].trim() : ''
       if (edited) { zhByLine.set(line.id, edited); continue }
-      const k = textKey(line.text, glossary)
+      const k = textKey(cleanSourceText(line.text), glossary)
       if (textCache.has(k)) { zhByLine.set(line.id, textCache.get(k)); continue }
       todo.push(line)
     }
     if (todo.length) {
       await mapPool(todo, 3, async (line) => {
-        const r = await translateText(ctx, config, line.text, { context, glossary })
+        const r = await translateText(ctx, config, line.text, { context, glossary, line: true })
         zhByLine.set(line.id, r.translation)
       })
     }
@@ -495,7 +600,8 @@ async function handleTranslateImage(ctx, config, req, res) {
   const image = findImage(manifest, imageId)
   if (!image) return sendJson(res, 404, { error: '找不到该图片' })
   await ensureTextCache(config)
-  const cacheKey = 'image:' + docId + ':' + imageId
+  const glossary = await getGlossary(config, docId)
+  const cacheKey = 'image:' + PROMPT_VERSION + ':' + sha1(glossary.trim()) + ':' + docId + ':' + imageId
   if (!body.force && textCache.has(cacheKey)) return sendJson(res, 200, { translation: textCache.get(cacheKey), cached: true })
   if (pending.has(cacheKey)) {
     try { return sendJson(res, 200, { translation: await pending.get(cacheKey), cached: true }) } catch (e) { return sendJson(res, 502, { error: errText(e) }) }
@@ -506,10 +612,9 @@ async function handleTranslateImage(ctx, config, req, res) {
     const ext = path.extname(image.file).toLowerCase()
     const mediaType = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : 'image/png'
     const ref = await ctx.attachments.saveImage({ data: new Uint8Array(data), mediaType, name: imageId + ext })
-    const glossary = await getGlossary(config, docId)
     let sys = IMAGE_SYSTEM
     if (glossary.trim()) sys += '\n\n术语表（必须严格遵守）：\n' + glossary.trim()
-    const text = await streamLlm(ctx, {
+    const text = await streamLlm(ctx, config, {
       system: sys,
       content: [
         { type: 'text', text: '请识别并翻译这张论文图片中的全部文字。' },

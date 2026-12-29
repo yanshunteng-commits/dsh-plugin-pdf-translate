@@ -14,6 +14,7 @@ Besides the raw extraction this:
 """
 import json
 import os
+import re
 import sys
 
 try:
@@ -24,6 +25,15 @@ except Exception:  # older PyMuPDF
 
 def norm(t):
     return " ".join((t or "").split())
+
+
+def clean_text(t):
+    """Remove soft-hyphen line-break artifacts and collapse line wraps."""
+    t = re.sub(r"\u00ad\s*", "", t or "")
+    t = re.sub(r"([A-Za-z])-\s*\n\s*([a-z])", r"\1-\2", t)
+    t = re.sub(r"[ \t]*\n[ \t]*", " ", t)
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    return t.strip()
 
 
 def main() -> int:
@@ -61,7 +71,7 @@ def main() -> int:
                 continue
             if btype != 0:
                 continue
-            text = (text or "").strip()
+            text = clean_text(text or "")
             if not text:
                 continue
             rect = fitz.Rect(x0, y0, x1, y1)
