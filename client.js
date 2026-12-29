@@ -43,6 +43,16 @@ window.__ModuleLoader__.load({
       t = t.replace(/[ \t]{2,}/g, ' ')
       return t.trim()
     }
+    function fitBlockFont(text, wPx, hPx) {
+      const len = String(text || '').replace(/\s+/g, ' ').length || 1
+      let best = 7
+      for (let fs = Math.min(19, Math.max(10, hPx * 0.72)); fs >= 7; fs -= 0.5) {
+        const cpl = Math.max(1, Math.floor((wPx - 4) / (fs * 1.03)))
+        const lines = Math.max(1, Math.ceil(len / cpl))
+        if (lines * fs * 1.28 <= hPx - 2) { best = fs; break }
+      }
+      return best
+    }
 
     function postJson(path, body, timeoutMs) {
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null
@@ -161,9 +171,11 @@ window.__ModuleLoader__.load({
       const [batch, setBatch] = React.useState(null)
       const [lineProg, setLineProg] = React.useState({})
       const [narrow, setNarrow] = React.useState(false)
-      const [view, setView] = React.useState('bilingual')
+      const [view, setView] = React.useState('pdf')
+      const [pageBoxW, setPageBoxW] = React.useState(600)
 
       const fileRef = React.useRef(null)
+      const rightPageRef = React.useRef(null)
       const resultsRef = React.useRef(results); resultsRef.current = results
       const docRef = React.useRef(doc); docRef.current = doc
       const pageRef = React.useRef(page); pageRef.current = page
@@ -219,6 +231,24 @@ window.__ModuleLoader__.load({
           if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' })
         } catch (e) { /* ignore */ }
       }, [view, sel && sel.kind, sel && sel.id])
+
+      // Measure the translated page in the PDF comparison view so Chinese text fits its blocks.
+      React.useEffect(function () {
+        if (view !== 'pdf') return undefined
+        const el = rightPageRef.current
+        if (!el) return undefined
+        function measure() {
+          try {
+            const w = el.clientWidth
+            if (w && w > 0) setPageBoxW(function (prev) { return Math.abs(prev - w) > 1 ? w : prev })
+          } catch (e) { /* ignore */ }
+        }
+        measure()
+        let ro = null
+        if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(measure); ro.observe(el) }
+        window.addEventListener('resize', measure)
+        return function () { if (ro) ro.disconnect(); window.removeEventListener('resize', measure) }
+      }, [view, doc && doc.docId, page, zoom])
 
       React.useEffect(function () {
         if (!props.open) return undefined
@@ -626,7 +656,8 @@ window.__ModuleLoader__.load({
         h('div', { style: { fontSize: 15, fontWeight: 700, letterSpacing: '.2px', whiteSpace: 'nowrap' } }, 'PDF 点选翻译'),
         doc ? h('div', { style: { fontSize: 12, color: C.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 } }, (doc.name || '') + ' · ' + doc.pageCount + ' 页') : h('div', { style: { flex: 1 } }),
         doc ? h('div', { style: { display: 'flex', gap: 2, padding: 3, borderRadius: 10, background: C.bg2, flex: '0 0 auto' } },
-          h('button', { type: 'button', style: tabStyle(view === 'bilingual'), onClick: function () { setView('bilingual') } }, '对照阅读'),
+          h('button', { type: 'button', style: tabStyle(view === 'pdf'), onClick: function () { setView('pdf') } }, 'PDF 对照'),
+          h('button', { type: 'button', style: tabStyle(view === 'bilingual'), onClick: function () { setView('bilingual') } }, '文本对照'),
           h('button', { type: 'button', style: tabStyle(view === 'page'), onClick: function () { setView('page') } }, '原版页面')
         ) : null,
         doc ? h('button', { type: 'button', style: btn, onClick: function () { setGlossaryDraft(glossary); setShowGlossary(!showGlossary) } }, '术语表') : null,
@@ -660,7 +691,7 @@ window.__ModuleLoader__.load({
               style: { border: '2px dashed ' + (drag ? C.brand : C.border2), borderRadius: 14, padding: '48px 24px', textAlign: 'center', cursor: 'pointer', background: drag ? C.bg2 : 'transparent' },
             },
               h('div', { style: { fontSize: 16, fontWeight: 600, marginBottom: 8 } }, '点击选择 PDF，或把 PDF 拖到这里'),
-              h('div', { style: { fontSize: 12, color: C.sub, lineHeight: 1.7 } }, '上传后进入「对照阅读」：左原文、右译文逐段对照；切换到「原版页面」可点图片做 OCR 行级翻译和导出中文图。'),
+              h('div', { style: { fontSize: 12, color: C.sub, lineHeight: 1.7 } }, '上传后默认进入「PDF 对照」：左边原版页面，右边译文版页面；也可切换「文本对照」「原版页面」做 OCR 行级翻译和导出中文图。'),
               busy ? h('div', { style: { marginTop: 16, fontSize: 13, color: C.brand } }, busy) : null,
               error ? h('div', { style: { marginTop: 16, fontSize: 13, color: C.err, whiteSpace: 'pre-wrap' } }, error) : null
             ),
@@ -783,6 +814,22 @@ window.__ModuleLoader__.load({
         batch ? h('span', { style: { color: batch.running ? C.brand : C.ok } }, batch.label + ' ' + batch.done + '/' + batch.total) : null
       )
 
+      const pdfToolRow = h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderBottom: '1px solid ' + C.border, flex: '0 0 auto', fontSize: 12, flexWrap: 'wrap' } },
+        h('button', { type: 'button', style: btn, onClick: function () { startPre(page) } }, '翻译本页'),
+        h('button', { type: 'button', style: btn, title: '忽略已有缓存，重新翻译本页所有段落', onClick: function () { startPre(page, true) } }, '重译本页'),
+        pre.running ? h('span', { style: { color: C.brand } }, '预翻译 ' + pre.done + '/' + pre.total) : null,
+        pre.running ? h('button', { type: 'button', style: btn, onClick: cancelPre }, '取消') : null,
+        pre.total > 0 && !pre.running ? h('span', { style: { color: C.sub } }, '已译 ' + pre.done + '/' + pre.total) : null,
+        h('button', { type: 'button', style: btn, title: '显示/隐藏碎片与页眉', onClick: function () { setShowSmall(!showSmall) } }, showSmall ? '隐藏碎片' : '显示碎片' + (hiddenCount > 0 ? ' (' + hiddenCount + ')' : '')),
+        h('span', { style: { width: 1, height: 18, background: C.border, margin: '0 4px' } }),
+        h('button', { type: 'button', style: btn, onClick: function () { setZoom(Math.max(50, zoom - 25)) } }, '−'),
+        h('span', { style: { minWidth: 38, textAlign: 'center' } }, zoom + '%'),
+        h('button', { type: 'button', style: btn, onClick: function () { setZoom(Math.min(200, zoom + 25)) } }, '+'),
+        h('div', { style: { flex: 1 } }),
+        error ? h('span', { style: { color: C.err } }, error) : null,
+        batch ? h('span', { style: { color: batch.running ? C.brand : C.ok } }, batch.label + ' ' + batch.done + '/' + batch.total) : null
+      )
+
       const rowGrid = narrow ? '1fr' : 'minmax(0, 1fr) minmax(0, 1fr)'
       const imageStrip = pageObj && pageObj.images.length > 0 ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: '1px solid ' + C.border, background: C.bg1, flexWrap: 'wrap', flex: '0 0 auto' } },
         h('span', { style: { fontSize: 12, color: C.sub } }, '本页图片：'),
@@ -862,6 +909,155 @@ window.__ModuleLoader__.load({
         glossaryModal
       )
 
+      const pdfPageW = Math.max(260, Math.round(600 * zoom / 100))
+      const pdfPageStyle = { position: 'relative', background: '#fff', boxShadow: '0 2px 14px rgba(0,0,0,.16)', width: '100%' }
+      const pdfImgStyle = { display: 'block', width: '100%', height: 'auto', userSelect: 'none' }
+
+      function renderImageHotspots(page) {
+        if (!page) return null
+        return (page.images || []).map(function (im) {
+          return h('div', {
+            key: 'pimg-' + im.id, title: '点击图片 → OCR 行级翻译 / 导出中文图',
+            onClick: function (ev) { ev.stopPropagation(); setView('page'); selectImage(im) },
+            style: Object.assign({ position: 'absolute', cursor: 'pointer', borderRadius: 4, zIndex: 1, background: 'transparent' }, pctBox(im.bbox, page.width, page.height)),
+          })
+        })
+      }
+
+      function renderLeftBlockBoxes(page) {
+        if (!page) return null
+        return blocksVis.map(function (b) {
+          const active = sel && sel.kind === 'block' && sel.id === b.id
+          const r = results[kBlock(b.id)]
+          const done = r && r.status === 'done'
+          const loading = r && r.status === 'loading'
+          return h('div', {
+            key: 'lb-' + b.id, title: cleanDisplayText(b.text).slice(0, 200),
+            onClick: function (ev) { ev.stopPropagation(); translateBlock(b, false) },
+            style: Object.assign({
+              position: 'absolute', cursor: 'pointer', borderRadius: 2, zIndex: 2,
+              outline: active ? '2px solid ' + C.brand : (loading ? '2px solid rgba(37,99,235,.55)' : '1px solid rgba(37,99,235,.25)'),
+              background: active ? 'rgba(37,99,235,.20)' : (done ? 'rgba(16,185,129,.10)' : 'rgba(37,99,235,.035)'),
+            }, pctBox(b.bbox, page.width, page.height)),
+          })
+        })
+      }
+
+      function renderRightBlockPatches(page) {
+        if (!page) return null
+        return blocksVis.map(function (b) {
+          const r = results[kBlock(b.id)] || {}
+          const active = sel && sel.kind === 'block' && sel.id === b.id
+          const box = pctBox(b.bbox, page.width, page.height)
+          const scale = (pageBoxW || 600) / (page.width || 1)
+          const wPx = Math.max(10, (b.bbox[2] - b.bbox[0]) * scale)
+          const hPx = Math.max(8, (b.bbox[3] - b.bbox[1]) * scale)
+          if (r.status === 'done') {
+            const fs = fitBlockFont(r.text || '', wPx - 6, hPx - 4)
+            return h('div', {
+              key: 'rb-' + b.id, title: r.text || '',
+              onClick: function (ev) { ev.stopPropagation(); translateBlock(b, false) },
+              style: Object.assign({
+                position: 'absolute', zIndex: 2, cursor: 'pointer', overflow: 'hidden', boxSizing: 'border-box',
+                background: '#fff', color: '#111827', padding: '1px 3px',
+                fontSize: fs + 'px', lineHeight: 1.28,
+                fontFamily: '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif',
+                outline: active ? '2px solid ' + C.brand : 'none',
+              }, box),
+            }, r.text || '')
+          }
+          if (r.status === 'loading') {
+            const fs = Math.max(7, Math.min(11, hPx * 0.55))
+            return h('div', {
+              key: 'rb-' + b.id,
+              onClick: function (ev) { ev.stopPropagation(); translateBlock(b, false) },
+              style: Object.assign({
+                position: 'absolute', zIndex: 2, cursor: 'pointer', overflow: 'hidden', boxSizing: 'border-box',
+                background: 'rgba(255,255,255,.9)', border: '1px dashed rgba(37,99,235,.55)', color: '#2563eb',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: fs + 'px',
+              }, box),
+            }, '翻译中…')
+          }
+          if (r.status === 'error') {
+            const fs = Math.max(7, Math.min(11, hPx * 0.55))
+            return h('div', {
+              key: 'rb-' + b.id, title: r.error || '翻译失败',
+              onClick: function (ev) { ev.stopPropagation(); translateBlock(b, true) },
+              style: Object.assign({
+                position: 'absolute', zIndex: 2, cursor: 'pointer', overflow: 'hidden', boxSizing: 'border-box',
+                background: '#fff', border: '1px dashed #dc2626', color: '#dc2626',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: fs + 'px', textAlign: 'center',
+              }, box),
+            }, '翻译失败，点击重试')
+          }
+          return h('div', {
+            key: 'rb-' + b.id, title: '点击翻译',
+            onClick: function (ev) { ev.stopPropagation(); translateBlock(b, false) },
+            style: Object.assign({
+              position: 'absolute', zIndex: 2, cursor: 'pointer', borderRadius: 2,
+              outline: active ? '2px solid ' + C.brand : '1px dashed rgba(37,99,235,.45)',
+              background: 'transparent',
+            }, box),
+          })
+        })
+      }
+
+      const pdfDetail = (function () {
+        if (!sel || sel.kind !== 'block') return null
+        const block = findBlockById(sel.id) || { id: sel.id, text: sel.text || '' }
+        const r = results[kBlock(sel.id)] || {}
+        const orig = cleanDisplayText(block.text || sel.text || '')
+        let zh
+        if (r.status === 'done') zh = h('div', { style: { fontSize: 13.5, lineHeight: 1.8, whiteSpace: 'pre-wrap', color: C.text } }, r.text || '')
+        else if (r.status === 'loading') zh = h('div', { style: { fontSize: 13, color: C.brand } }, '翻译中…')
+        else if (r.status === 'error') zh = h('div', { style: { fontSize: 12.5, color: C.err, whiteSpace: 'pre-wrap' } }, r.error || '翻译失败')
+        else zh = h('div', { style: { fontSize: 13, color: C.sub } }, '尚未翻译')
+        return h('div', { style: { flex: '0 0 auto', maxHeight: 200, overflow: 'auto', borderTop: '1px solid ' + C.border, background: C.bg1, padding: '10px 16px' } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' } },
+            h('div', { style: { fontSize: 12, color: C.sub, flex: 1 } }, '选中段落 · ' + sel.id),
+            r.status === 'done' ? h('button', { type: 'button', style: smallBtn, onClick: function () { copyText(r.text || '') } }, '复制译文') : null,
+            h('button', { type: 'button', style: smallBtn, onClick: function () { translateBlock(block, true) } }, '重译'),
+            h('button', { type: 'button', style: Object.assign({}, smallBtn, { borderColor: C.brand, color: C.brand }), onClick: function () { translateBlock(block, false, true) } }, '润色'),
+            h('button', { type: 'button', style: smallBtn, onClick: function () { setSel(null) } }, '关闭')
+          ),
+          h('div', { style: { display: 'grid', gridTemplateColumns: narrow ? '1fr' : 'minmax(0,1fr) minmax(0,1fr)', gap: 16 } },
+            h('div', { style: { minWidth: 0 } },
+              h('div', { style: { fontSize: 11, color: C.sub, marginBottom: 4 } }, '原文'),
+              h('div', { style: { fontSize: 13, lineHeight: 1.75, whiteSpace: 'pre-wrap', color: C.text } }, orig)
+            ),
+            h('div', { style: { minWidth: 0 } },
+              h('div', { style: { fontSize: 11, color: C.sub, marginBottom: 4 } }, '中文译文'),
+              zh
+            )
+          )
+        )
+      })()
+
+      const pdfView = h('div', { style: { position: 'relative', flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' } },
+        navRow, pdfToolRow,
+        h('div', { style: { flex: '1 1 auto', overflow: 'auto', padding: '16px 16px 24px', background: C.bg2 } },
+          h('div', { style: { display: 'grid', gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : 'repeat(2, ' + pdfPageW + 'px)', gap: 16, justifyContent: 'center', alignItems: 'start' } },
+            h('div', { style: { minWidth: 0 } },
+              h('div', { style: { fontSize: 12, color: C.sub, fontWeight: 600, marginBottom: 6, textAlign: 'center' } }, '原文'),
+              h('div', { style: pdfPageStyle },
+                pageObj ? h('img', { src: fileUrl(doc.docId, pageObj.file), alt: 'original page ' + (page + 1), draggable: false, style: pdfImgStyle }) : null,
+                renderImageHotspots(pageObj),
+                renderLeftBlockBoxes(pageObj)
+              )
+            ),
+            h('div', { style: { minWidth: 0 } },
+              h('div', { style: { fontSize: 12, color: C.sub, fontWeight: 600, marginBottom: 6, textAlign: 'center' } }, '译文'),
+              h('div', { ref: rightPageRef, style: pdfPageStyle },
+                pageObj ? h('img', { src: fileUrl(doc.docId, pageObj.file), alt: 'translated page ' + (page + 1), draggable: false, style: pdfImgStyle }) : null,
+                renderImageHotspots(pageObj),
+                renderRightBlockPatches(pageObj)
+              )
+            )
+          )
+        ),
+        pdfDetail
+      )
+
       const left = h('div', { style: { flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', borderRight: narrow ? 'none' : '1px solid ' + C.border, borderBottom: narrow ? '1px solid ' + C.border : 'none' } },
         navRow, toolRow,
         h('div', { style: { flex: '1 1 auto', overflow: 'auto', padding: '16px 16px 24px', background: C.bg2 } }, viewer, thumbs)
@@ -901,8 +1097,8 @@ window.__ModuleLoader__.load({
         style: rootStyle,
         onMouseDown: function (e) { if (e.target === e.currentTarget) props.onClose() },
       }, h('div', {
-        style: { width: view === 'bilingual' ? 'min(1480px, 97vw)' : 'min(1320px, 96vw)', height: 'min(880px, 92vh)', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, borderRadius: 16, border: '1px solid ' + C.border, boxShadow: '0 24px 80px rgba(0,0,0,.35)', overflow: 'hidden', fontFamily: 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
-      }, header, view === 'bilingual' ? bilingual : h('div', { style: { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row' } }, left, right)))
+        style: { width: (view === 'bilingual' || view === 'pdf') ? 'min(1480px, 97vw)' : 'min(1320px, 96vw)', height: 'min(880px, 92vh)', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, borderRadius: 16, border: '1px solid ' + C.border, boxShadow: '0 24px 80px rgba(0,0,0,.35)', overflow: 'hidden', fontFamily: 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
+      }, header, view === 'pdf' ? pdfView : (view === 'bilingual' ? bilingual : h('div', { style: { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row' } }, left, right))))
     }
 
     // ---------------------------------------------------------------- plugin
