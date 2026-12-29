@@ -173,9 +173,11 @@ window.__ModuleLoader__.load({
       const [narrow, setNarrow] = React.useState(false)
       const [view, setView] = React.useState('pdf')
       const [pageBoxW, setPageBoxW] = React.useState(600)
+      const [pdfViewW, setPdfViewW] = React.useState(1200)
 
       const fileRef = React.useRef(null)
       const rightPageRef = React.useRef(null)
+      const pdfScrollRef = React.useRef(null)
       const resultsRef = React.useRef(results); resultsRef.current = results
       const docRef = React.useRef(doc); docRef.current = doc
       const pageRef = React.useRef(page); pageRef.current = page
@@ -249,6 +251,24 @@ window.__ModuleLoader__.load({
         window.addEventListener('resize', measure)
         return function () { if (ro) ro.disconnect(); window.removeEventListener('resize', measure) }
       }, [view, doc && doc.docId, page, zoom])
+
+      // Measure the PDF comparison scroll viewport so 100% zoom fits both pages to the panel width.
+      React.useEffect(function () {
+        if (view !== 'pdf') return undefined
+        const el = pdfScrollRef.current
+        if (!el) return undefined
+        function measure() {
+          try {
+            const w = el.clientWidth
+            if (w && w > 0) setPdfViewW(function (prev) { return Math.abs(prev - w) > 1 ? w : prev })
+          } catch (e) { /* ignore */ }
+        }
+        measure()
+        let ro = null
+        if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(measure); ro.observe(el) }
+        window.addEventListener('resize', measure)
+        return function () { if (ro) ro.disconnect(); window.removeEventListener('resize', measure) }
+      }, [view, doc && doc.docId])
 
       React.useEffect(function () {
         if (!props.open) return undefined
@@ -792,9 +812,9 @@ window.__ModuleLoader__.load({
         pre.total > 0 && !pre.running ? h('span', { style: { color: C.sub } }, '已译 ' + pre.done + '/' + pre.total) : null,
         h('button', { type: 'button', style: btn, title: '显示/隐藏碎片与页眉', onClick: function () { setShowSmall(!showSmall) } }, showSmall ? '隐藏碎片' : '显示碎片' + (hiddenCount > 0 ? ' (' + hiddenCount + ')' : '')),
         h('span', { style: { width: 1, height: 18, background: C.border, margin: '0 4px' } }),
-        h('button', { type: 'button', style: btn, onClick: function () { setZoom(Math.max(50, zoom - 25)) } }, '−'),
-        h('span', { style: { minWidth: 38, textAlign: 'center' } }, zoom + '%'),
-        h('button', { type: 'button', style: btn, onClick: function () { setZoom(Math.min(200, zoom + 25)) } }, '+'),
+        h('button', { type: 'button', style: btn, title: '缩小页面', onClick: function () { setZoom(function (z) { return Math.max(50, z - 25) }) } }, '−'),
+        h('button', { type: 'button', style: Object.assign({}, btn, { minWidth: 56, textAlign: 'center' }), title: '点击恢复 100%', onClick: function () { setZoom(100) } }, zoom + '%'),
+        h('button', { type: 'button', style: btn, title: '放大页面', onClick: function () { setZoom(function (z) { return Math.min(400, z + 25) }) } }, '+'),
         h('div', { style: { flex: 1 } }),
         error ? h('span', { style: { color: C.err } }, error) : null,
         batch ? h('span', { style: { color: batch.running ? C.brand : C.ok } }, batch.label + ' ' + batch.done + '/' + batch.total) : null,
@@ -822,9 +842,9 @@ window.__ModuleLoader__.load({
         pre.total > 0 && !pre.running ? h('span', { style: { color: C.sub } }, '已译 ' + pre.done + '/' + pre.total) : null,
         h('button', { type: 'button', style: btn, title: '显示/隐藏碎片与页眉', onClick: function () { setShowSmall(!showSmall) } }, showSmall ? '隐藏碎片' : '显示碎片' + (hiddenCount > 0 ? ' (' + hiddenCount + ')' : '')),
         h('span', { style: { width: 1, height: 18, background: C.border, margin: '0 4px' } }),
-        h('button', { type: 'button', style: btn, onClick: function () { setZoom(Math.max(50, zoom - 25)) } }, '−'),
-        h('span', { style: { minWidth: 38, textAlign: 'center' } }, zoom + '%'),
-        h('button', { type: 'button', style: btn, onClick: function () { setZoom(Math.min(200, zoom + 25)) } }, '+'),
+        h('button', { type: 'button', style: btn, title: '缩小页面', onClick: function () { setZoom(function (z) { return Math.max(50, z - 25) }) } }, '−'),
+        h('button', { type: 'button', style: Object.assign({}, btn, { minWidth: 56, textAlign: 'center' }), title: '点击恢复 100%（适应面板宽度）', onClick: function () { setZoom(100) } }, zoom + '%'),
+        h('button', { type: 'button', style: btn, title: '放大页面（最高 400%）', onClick: function () { setZoom(function (z) { return Math.min(400, z + 25) }) } }, '+'),
         h('div', { style: { flex: 1 } }),
         error ? h('span', { style: { color: C.err } }, error) : null,
         batch ? h('span', { style: { color: batch.running ? C.brand : C.ok } }, batch.label + ' ' + batch.done + '/' + batch.total) : null
@@ -909,7 +929,10 @@ window.__ModuleLoader__.load({
         glossaryModal
       )
 
-      const pdfPageW = Math.max(260, Math.round(600 * zoom / 100))
+      const pdfGap = 16
+      const pdfInnerW = Math.max(240, pdfViewW - 32)
+      const pdfFitW = narrow ? pdfInnerW : Math.max(220, Math.floor((pdfInnerW - pdfGap) / 2))
+      const pdfPageW = Math.max(200, Math.round(pdfFitW * zoom / 100))
       const pdfPageStyle = { position: 'relative', background: '#fff', boxShadow: '0 2px 14px rgba(0,0,0,.16)', width: '100%' }
       const pdfImgStyle = { display: 'block', width: '100%', height: 'auto', userSelect: 'none' }
 
@@ -1035,8 +1058,8 @@ window.__ModuleLoader__.load({
 
       const pdfView = h('div', { style: { position: 'relative', flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' } },
         navRow, pdfToolRow,
-        h('div', { style: { flex: '1 1 auto', overflow: 'auto', padding: '16px 16px 24px', background: C.bg2 } },
-          h('div', { style: { display: 'grid', gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : 'repeat(2, ' + pdfPageW + 'px)', gap: 16, justifyContent: 'center', alignItems: 'start' } },
+        h('div', { ref: pdfScrollRef, style: { flex: '1 1 auto', overflow: 'auto', padding: '16px 16px 24px', background: C.bg2 } },
+          h('div', { style: { display: 'grid', gridTemplateColumns: narrow ? 'minmax(0, ' + pdfPageW + 'px)' : 'repeat(2, ' + pdfPageW + 'px)', gap: 16, justifyContent: 'center', alignItems: 'start' } },
             h('div', { style: { minWidth: 0 } },
               h('div', { style: { fontSize: 12, color: C.sub, fontWeight: 600, marginBottom: 6, textAlign: 'center' } }, '原文'),
               h('div', { style: pdfPageStyle },
@@ -1097,7 +1120,7 @@ window.__ModuleLoader__.load({
         style: rootStyle,
         onMouseDown: function (e) { if (e.target === e.currentTarget) props.onClose() },
       }, h('div', {
-        style: { width: (view === 'bilingual' || view === 'pdf') ? 'min(1480px, 97vw)' : 'min(1320px, 96vw)', height: 'min(880px, 92vh)', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, borderRadius: 16, border: '1px solid ' + C.border, boxShadow: '0 24px 80px rgba(0,0,0,.35)', overflow: 'hidden', fontFamily: 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
+        style: { width: (view === 'bilingual' || view === 'pdf') ? 'min(1680px, 98vw)' : 'min(1320px, 96vw)', height: (view === 'bilingual' || view === 'pdf') ? 'min(960px, 94vh)' : 'min(880px, 92vh)', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, borderRadius: 16, border: '1px solid ' + C.border, boxShadow: '0 24px 80px rgba(0,0,0,.35)', overflow: 'hidden', fontFamily: 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
       }, header, view === 'pdf' ? pdfView : (view === 'bilingual' ? bilingual : h('div', { style: { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row' } }, left, right))))
     }
 
