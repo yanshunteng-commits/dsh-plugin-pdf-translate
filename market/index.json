@@ -70,6 +70,18 @@
           "engines": {
             "dsh": "^0.4.0-rc.1"
           }
+        },
+        {
+          "version": "0.2.3",
+          "publishTimestamp": 1798527484,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate",
+            "commit": "fb437a806d5facf3a910f98c0789b578581ae1fe"
+          },
+          "engines": {
+            "dsh": "^0.4.0-rc.1"
+          }
         }
       ],
       "homepage": "https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate#readme",
