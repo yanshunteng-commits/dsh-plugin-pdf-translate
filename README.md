@@ -1,5 +1,9 @@
 # PDF 点选翻译（DeepSeek Harness 插件）
 
+> **English summary:** `dsh-plugin-pdf-translate` is a DeepSeek Harness (DSH) plugin for reading foreign-language PDFs side by side with Chinese translations. It renders the original page and a translated page in parallel, overlays translations at the original paragraph positions, OCRs text inside embedded figures and translates it line by line, and can export localized figure images as PNG. It supports glossaries, whole-page pre-translation, translation caching, and paragraph polishing. Maintained by [@yanshunteng-commits](https://github.com/yanshunteng-commits) (primary maintainer). Current version: **0.2.7** (2026-12-29). License: **AGPL-3.0-or-later** (see [LICENSE](LICENSE)); bundled third-party packages are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+>
+> **隐私 / Privacy:** PDFs stay on the local machine. Paragraph text and figure images are sent to the model provider configured in DSH for translation. See “数据与隐私” below.
+
 在 DeepSeek Harness 会话里上传 PDF：**默认「PDF 对照」左右并排显示原版页面和译文版页面——左边原版 PDF 页面，右边中文译文覆盖在对应段落位置，PDF 内嵌图片的文字也会自动 OCR 并翻译覆盖显示**；也可切换「文本对照」逐段左右对照原文/译文，或「原版页面」点图片 → 本地 OCR 出文字行 → 点某行看译文，并**导出中文图 PNG**；支持术语表、整页预翻译、译文缓存、段落润色。
 
 ## 环境要求
@@ -89,4 +93,13 @@
 
 ## 许可
 
-插件代码由本机会话生成（自用分享）。随附的第三方 Python 包许可见 `THIRD_PARTY_NOTICES.md`：**PyMuPDF 为 AGPL-3.0**（分发时需提供其源码/许可），RapidOCR 为 Apache-2.0，onnxruntime 为 MIT，opencv 为 Apache-2.0，Pillow 为 HPND，numpy 为 BSD-3-Clause 等。
+本插件代码以 **AGPL-3.0-or-later** 许可发布，全文见 [LICENSE](LICENSE)，与 `package.json` 的 `license` 字段一致。Copyright (C) 2026 yanshunteng-commits。
+
+随附的第三方 Python 包许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：PyMuPDF 为 AGPL-3.0，RapidOCR 为 Apache-2.0，onnxruntime 为 MIT，opencv 为 Apache-2.0，Pillow 为 HPND，numpy 为 BSD-3-Clause 等。分发本插件（含 `pylibs/`）时请保留 LICENSE 与 THIRD_PARTY_NOTICES.md，并遵守各包许可。
+
+## 参与与反馈
+
+- 问题反馈与功能建议：[GitHub Issues](https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate/issues)（模板会提示附上 DSH 版本、插件版本与复现步骤）
+- 参与开发：见 [CONTRIBUTING.md](CONTRIBUTING.md)
+- 安全问题：见 [SECURITY.md](SECURITY.md)，请勿在公开 Issue 中披露可利用的漏洞细节
+- 版本变更：见 [CHANGELOG.md](CHANGELOG.md)

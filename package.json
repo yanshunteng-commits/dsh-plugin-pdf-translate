@@ -3,7 +3,7 @@
   "version": "0.2.7",
   "description": "PDF 点选翻译：上传 PDF，点段落看译文，点图片行级翻译，可导出中文图。",
   "license": "AGPL-3.0-or-later",
-  "author": "dsh-plugin-pdf-translate",
+  "author": "yanshunteng-commits",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -32,7 +32,11 @@
     "scripts",
     "pylibs",
     "README.md",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md"
   ],
   "dsh": {
     "bundle": {
@@ -41,7 +45,17 @@
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
+  },
+  "homepage": "https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yanshunteng-commits/dsh-plugin-pdf-translate/issues"
   }
 }

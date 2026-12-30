@@ -1,0 +1,50 @@
+name: Bug report / 问题反馈
+description: 报告插件的问题或异常行为
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢反馈。提交前请删掉日志和截图中的个人路径、API Key 与文档内容。
+        安全漏洞请不要发在这里，见 SECURITY.md。
+  - type: input
+    id: plugin-version
+    attributes:
+      label: 插件版本
+      description: 见 package.json 的 version，或插件市场显示的版本
+      placeholder: "0.2.7"
+    validations:
+      required: true
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DeepSeek Harness 版本
+      placeholder: "0.4.0-rc.1"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      description: Windows 版本、Python 运行时（默认 DSH 自带 / 自定义 pythonPath）
+      placeholder: "Windows 11, DSH 自带 Python"
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 一步步写清你做了什么；涉及 PDF 时说明页数、是否扫描版、是否含内嵌图片
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果（含报错信息）
+    validations:
+      required: true
